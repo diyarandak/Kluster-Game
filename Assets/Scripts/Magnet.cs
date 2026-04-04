@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using UnityEngine.InputSystem;
 
 [RequireComponent(typeof(Rigidbody))]
-[RequireComponent(typeof(CapsuleCollider))]
+[RequireComponent(typeof(SphereCollider))]
 public class Magnet : MonoBehaviour
 {
     public int ownerIndex;
@@ -14,7 +14,7 @@ public class Magnet : MonoBehaviour
     private GameManager gameManager;
     private Vector3 offset;
     private Camera mainCamera;
-    public CapsuleCollider col;
+    public SphereCollider col;
 
     public MeshRenderer meshRenderer;
 
@@ -31,9 +31,9 @@ public class Magnet : MonoBehaviour
         rb.linearDamping = 12f; // Daha ağır ve tok bir his
         rb.angularDamping = 12f;
         
-        col = GetComponent<CapsuleCollider>();
+        col = GetComponent<SphereCollider>();
         col.isTrigger = true; 
-
+        col.radius = 0.5f;
         mainCamera = Camera.main;
         gameManager = UnityEngine.Object.FindAnyObjectByType<GameManager>();
         
@@ -54,8 +54,8 @@ public class Magnet : MonoBehaviour
             mat.EnableKeyword("_EMISSION");
             mat.SetColor("_EmissionColor", color * 0.4f);
             meshRenderer.material = mat;
-            meshRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-            meshRenderer.receiveShadows = false;
+            meshRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
+            meshRenderer.receiveShadows = true;
         }
     }
 
@@ -100,7 +100,22 @@ public class Magnet : MonoBehaviour
 
     void FixedUpdate() 
     {
-        // Manyetik çekim tamamen kaldırıldı - Kullanıcı isteği: "birbirlerine yaklaşma durumu yok"
+        if (!isPlaced || gameManager == null || !gameManager.IsGameActive()) return;
+        
+        // --- RESTORED MAGNETIC ATTRACTION ---
+        Magnet[] allMags = UnityEngine.Object.FindObjectsByType<Magnet>(FindObjectsInactive.Exclude);
+        foreach (var other in allMags)
+        {
+            if (other == this || !other.isPlaced) continue;
+            
+            float dist = Vector3.Distance(transform.position, other.transform.position);
+            if (dist < ActivationThreshold)
+            {
+                Vector3 dir = (other.transform.position - transform.position).normalized;
+                float force = MagneticStrength / (dist * dist);
+                rb.AddForce(dir * Mathf.Min(force, MaxForce));
+            }
+        }
     }
 
     void Update()
