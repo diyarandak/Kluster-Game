@@ -125,9 +125,9 @@ public class Magnet : MonoBehaviour
         // --- 3D MODDA SÜRÜKLEME KAPALI (TIKLA-DÜŞÜR GEÇEKLİ) ---
         if (gameManager.Is3DMode()) return;
 
-        if (Mouse.current == null) return;
+        if (Pointer.current == null) return;
         
-        Vector2 mouseScreenPos = Mouse.current.position.ReadValue();
+        Vector2 mouseScreenPos = Pointer.current.position.ReadValue();
         Ray ray = mainCamera.ScreenPointToRay(mouseScreenPos);
         
         // Masa düzlemiyle (Y=0.2) kesişim noktası bul - Zeminle mükemmel çakışma için Y güncellendi
@@ -140,9 +140,9 @@ public class Magnet : MonoBehaviour
             mouseWorldPos = ray.GetPoint(enter);
         }
 
-        bool isMouseClickDown = Mouse.current.leftButton.wasPressedThisFrame;
-        bool isMouseHeld = Mouse.current.leftButton.isPressed;
-        bool isMouseUp = Mouse.current.leftButton.wasReleasedThisFrame;
+        bool isMouseClickDown = Pointer.current.press.wasPressedThisFrame;
+        bool isMouseHeld = Pointer.current.press.isPressed;
+        bool isMouseUp = Pointer.current.press.wasReleasedThisFrame;
 
         if (isMouseClickDown)
         {

@@ -101,6 +101,15 @@ public class GameManager : MonoBehaviour
             go.AddComponent<GameManager>();
             Debug.Log("🚀 Kluster 3D: Sahne otomatik olarak inşa edildi!");
         }
+
+        // --- ANDROID DOKUNMATİK FIX: EventSystem Kontrolü ---
+        if (UnityEngine.Object.FindAnyObjectByType<UnityEngine.EventSystems.EventSystem>() == null) {
+            GameObject esGo = new GameObject("EventSystem (Auto)");
+            esGo.AddComponent<UnityEngine.EventSystems.EventSystem>();
+            // Yeni Input System için gerekli UI modülü
+            esGo.AddComponent<UnityEngine.InputSystem.UI.InputSystemUIInputModule>();
+            Debug.Log("📱 Kluster 3D: Dokunmatik sistem aktif edildi!");
+        }
     }
 
     private void Start()
@@ -309,8 +318,8 @@ public class GameManager : MonoBehaviour
             else if (turnTimer <= 0) ApplyTurnPenalty();
             UpdateTimersUI();
 
-            if (is3DMode && !isDropping && Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame) {
-                Ray ray = Camera.main.ScreenPointToRay(Mouse.current.position.ReadValue());
+            if (is3DMode && !isDropping && Pointer.current != null && Pointer.current.press.wasPressedThisFrame) {
+                Ray ray = Camera.main.ScreenPointToRay(Pointer.current.position.ReadValue());
                 Plane tablePlane = new Plane(Vector3.up, new Vector3(0, 0.2f, 0));
                 float enter;
                 if (tablePlane.Raycast(ray, out enter)) {
@@ -322,15 +331,15 @@ public class GameManager : MonoBehaviour
             }
         }
         else if (currentState == GameState.CoinFlip) {
-            if (Mouse.current != null && Mouse.current.leftButton.isPressed) {
+            if (Pointer.current != null && Pointer.current.press.isPressed) {
                 isHoldingEgg = true;
             } else {
                 isHoldingEgg = false;
             }
         }
 
-        if (Mouse.current != null) {
-            Vector2 mPos = Mouse.current.position.ReadValue();
+        if (Pointer.current != null) {
+            Vector2 mPos = Pointer.current.position.ReadValue();
             RectTransform newHover = null;
             foreach(var kvp in customButtons) {
                 if(kvp.Key && kvp.Key.gameObject.activeInHierarchy && RectTransformUtility.RectangleContainsScreenPoint(kvp.Key, mPos, null)) {
@@ -351,7 +360,7 @@ public class GameManager : MonoBehaviour
             }
         }
 
-        if (Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame)
+        if (Pointer.current != null && Pointer.current.press.wasPressedThisFrame)
         {
             if (hoveredBtn != null) {
                 if (customButtons.TryGetValue(hoveredBtn, out var act)) act.Invoke();
@@ -745,7 +754,8 @@ public class GameManager : MonoBehaviour
     public bool IsInsideBoard(Vector3 pos) {
         if (!boardCenter) return true;
         Vector3 lp = boardCenter.InverseTransformPoint(pos);
-        float r = GetBoardRadius() * 1.08f; // Hassas atış: %8 tolerans
+        // --- KESİN SINIRLAR: Mıknatıs tamamen içeride olmalı (%8 güvenlik payı içeri çekildi) ---
+        float r = GetBoardRadius() * 0.92f; 
         if (currentShape == BoardShape.Circle) return new Vector2(lp.x, lp.z).magnitude <= r;
         if (currentShape == BoardShape.Ellipse) {
             float a = r * 1.35f; float b = r * 1.75f;
@@ -888,8 +898,8 @@ public class GameManager : MonoBehaviour
         int c2 = allMagnets.Count(x => x.ownerIndex==1 && !x.isPlaced);
         if(p1CountText) p1CountText.text = c1.ToString();
         if(p2CountText) p2CountText.text = c2.ToString();
-        if(c1==0) { isGameOver=true; ShowWinScreen("KAZANAN " + p1Name, p1Color); }
-        else if(c2==0) { isGameOver=true; ShowWinScreen("KAZANAN " + p2Name, p2Color); }
+        if(c1==0) { isGameOver=true; ShowWinScreen("KAZANAN: " + p1Name, p1Color); }
+        else if(c2==0) { isGameOver=true; ShowWinScreen("KAZANAN: " + p2Name, p2Color); }
     }
 
     private void SwitchState(GameState s) {
@@ -1082,7 +1092,7 @@ public class GameManager : MonoBehaviour
         cs.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
         cs.referenceResolution = new Vector2(1080, 1920); 
         cs.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
-        cs.matchWidthOrHeight = 1f; 
+        cs.matchWidthOrHeight = 0.5f; 
         cv.AddComponent<GraphicRaycaster>();
 
         CreateGameplayUI(cv.transform);
@@ -1210,6 +1220,7 @@ public class GameManager : MonoBehaviour
             vRt.anchoredPosition = new Vector2(0, -35); vRt.sizeDelta = new Vector2(400, 80);
             CreateElegantText(vBox.transform, options[curIdx], Vector2.zero, 36, p2Color, 350, 80, true);
 
+            CreateGlassButton(row.transform, "◄", new Vector2(-260, -35), () => { if(isSoundOn && audioSource && clickSound) audioSource.PlayOneShot(clickSound, 0.3f); onValChanged((curIdx - 1 + options.Length) % options.Length); }, 100, 80, 36);
             CreateGlassButton(row.transform, "►", new Vector2(260, -35), () => { if(isSoundOn && audioSource && clickSound) audioSource.PlayOneShot(clickSound, 0.3f); onValChanged((curIdx + 1) % options.Length); }, 100, 80, 36);
         }
 

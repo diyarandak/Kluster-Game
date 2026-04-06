@@ -1,0 +1,5 @@
+/Users/diyarandak/Desktop/Kluster_GAME/Kluster_3D/.utmp/RelWithDebInfo/5r3s2r6o/arm64-v8a/CMakeFiles/edit_cache.dir
+/Users/diyarandak/Desktop/Kluster_GAME/Kluster_3D/.utmp/RelWithDebInfo/5r3s2r6o/arm64-v8a/CMakeFiles/rebuild_cache.dir
+/Users/diyarandak/Desktop/Kluster_GAME/Kluster_3D/.utmp/RelWithDebInfo/5r3s2r6o/arm64-v8a/GameActivity/CMakeFiles/game.dir
+/Users/diyarandak/Desktop/Kluster_GAME/Kluster_3D/.utmp/RelWithDebInfo/5r3s2r6o/arm64-v8a/GameActivity/CMakeFiles/edit_cache.dir
+/Users/diyarandak/Desktop/Kluster_GAME/Kluster_3D/.utmp/RelWithDebInfo/5r3s2r6o/arm64-v8a/GameActivity/CMakeFiles/rebuild_cache.dir
