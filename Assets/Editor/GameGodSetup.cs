@@ -7,7 +7,7 @@ public class GameGodSetup : EditorWindow
     public static void BuildTheGame3D()
     {
         // 1. Sahneyi Temizle (Kamera hariç)
-        var allObjs = Object.FindObjectsByType<GameObject>(FindObjectsSortMode.None);
+        var allObjs = Object.FindObjectsByType<GameObject>(FindObjectsInactive.Include, FindObjectsSortMode.None);
         foreach(GameObject obj in allObjs) {
             if(obj != null && obj.name != "Main Camera") DestroyImmediate(obj);
         }

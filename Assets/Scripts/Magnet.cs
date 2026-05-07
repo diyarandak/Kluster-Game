@@ -1,98 +1,188 @@
 using UnityEngine;
 using System.Collections.Generic;
 using UnityEngine.InputSystem;
+using Unity.Netcode;
 
 [RequireComponent(typeof(Rigidbody))]
 [RequireComponent(typeof(SphereCollider))]
-public class Magnet : MonoBehaviour
+public class Magnet : NetworkBehaviour
 {
-    public int ownerIndex;
-    public bool isPlaced = false;
-    public bool isDragging = false;
+    // Netcode Senkronizasyonu
+    public NetworkVariable<int> netOwnerIndex = new NetworkVariable<int>(0);
+    public NetworkVariable<bool> netIsPlaced = new NetworkVariable<bool>(false);
+
+    // Yerel cache - client'ın da yazabilmesi için
+    private int _localOwnerIndex = 0;
+    private bool _localIsPlaced = false;
+
+    public int ownerIndex { 
+        get => _localOwnerIndex; 
+        set { 
+            _localOwnerIndex = value;
+            if(IsServer) netOwnerIndex.Value = value; 
+        } 
+    }
+    public bool isPlaced { 
+        get => _localIsPlaced; 
+        set { 
+            _localIsPlaced = value;
+            if(IsServer) netIsPlaced.Value = value; 
+        } 
+    }
     
+    public bool isDragging = false;
     public Rigidbody rb;
     private GameManager gameManager;
     private Vector3 offset;
     private Camera mainCamera;
     public SphereCollider col;
-
     public MeshRenderer meshRenderer;
+    private TrailRenderer trail;
+    private Light dragLight;
 
-    // --- MAGNET PHYSICS SETTINGS ---
-    public static float MagneticStrength = 120f; 
-    public static float MaxForce = 400f;
-    public static float ActivationThreshold = 2.45f; // Bu mesafeden uzaktaysa tamamen SABİT kalacak
+    public static float MagneticStrength = 350f; 
+    public static float MaxForce = 800f;
+    public static float ActivationThreshold = 9.0f; 
     public Vector3 magneticPole = Vector3.forward; 
 
     void Awake()
     {
         rb = GetComponent<Rigidbody>();
         rb.useGravity = false;
-        rb.linearDamping = 12f; // Daha ağır ve tok bir his
+        rb.linearDamping = 12f; 
         rb.angularDamping = 12f;
-        
         col = GetComponent<SphereCollider>();
-        col.isTrigger = true; 
+        col.isTrigger = false; // Başlangıçta trigger olmasın ki fizik çalışsın
         col.radius = 0.5f;
         mainCamera = Camera.main;
         gameManager = UnityEngine.Object.FindAnyObjectByType<GameManager>();
-        
-        // Rastgele kutup yönü (Gerçek yumurta hissi için)
         magneticPole = Random.onUnitSphere;
+        
+        // Sürükleme ışık izi (Trail)
+        trail = gameObject.AddComponent<TrailRenderer>();
+        trail.time = 0.3f;
+        trail.startWidth = 0.4f;
+        trail.endWidth = 0.0f;
+        trail.minVertexDistance = 0.1f;
+        Material trailMat = new Material(Shader.Find("Universal Render Pipeline/Unlit"));
+        trailMat.SetFloat("_Surface", 1);
+        trailMat.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.SrcAlpha);
+        trailMat.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.One);
+        trailMat.SetInt("_ZWrite", 0);
+        trailMat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+        trailMat.renderQueue = 3000;
+        trail.material = trailMat;
+        trail.enabled = false; // Başlangıçta kapalı
+        
+        // Sürükleme parıltı ışığı
+        GameObject lightObj = new GameObject("DragLight");
+        lightObj.transform.SetParent(transform);
+        lightObj.transform.localPosition = Vector3.up * 0.5f;
+        dragLight = lightObj.AddComponent<Light>();
+        dragLight.type = LightType.Point;
+        dragLight.range = 4f;
+        dragLight.intensity = 0f; // Başlangıçta kapalı
+        dragLight.shadows = LightShadows.None;
+    }
+
+    public override void OnNetworkSpawn()
+    {
+        // Cache'i NetworkVariable'dan başlat
+        _localOwnerIndex = netOwnerIndex.Value;
+        _localIsPlaced = netIsPlaced.Value;
+        
+        UpdateVisuals(netOwnerIndex.Value);
+        netOwnerIndex.OnValueChanged += (oldVal, newVal) => {
+            _localOwnerIndex = newVal;
+            UpdateVisuals(newVal);
+        };
+        netIsPlaced.OnValueChanged += (oldVal, newVal) => {
+            _localIsPlaced = newVal;
+            if (newVal) {
+                // Sahaya konulduğunda beyaza çevir (Tüm client'larda)
+                if (meshRenderer != null) {
+                    meshRenderer.material.SetColor("_BaseColor", Color.white);
+                    meshRenderer.material.EnableKeyword("_EMISSION");
+                    meshRenderer.material.SetColor("_EmissionColor", Color.white * 3.5f);
+                }
+            }
+        };
+    }
+
+    private void UpdateVisuals(int index)
+    {
+        if (gameManager != null) Setup(index, gameManager.GetPlayerColor(index));
     }
 
     public void Setup(int owner, Color color)
     {
-        ownerIndex = owner;
-        // Bekleme alanında oyuncunun kendi rengi (Turuncu / Mavi)
+        if (IsServer) netOwnerIndex.Value = owner;
         if(meshRenderer != null) {
             Material mat = new Material(Shader.Find("Universal Render Pipeline/Lit"));
-            if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", color);
-            else if (mat.HasProperty("_Color")) mat.SetColor("_Color", color);
+            mat.SetColor("_BaseColor", color);
             mat.SetFloat("_Smoothness", 0.8f);
             mat.SetFloat("_Metallic", 0.6f);
             mat.EnableKeyword("_EMISSION");
             mat.SetColor("_EmissionColor", color * 0.4f);
             meshRenderer.material = mat;
-            meshRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
-            meshRenderer.receiveShadows = true;
         }
     }
 
-    public void ChangeOwner(int newOwner, Color newColor)
-    {
-        ownerIndex = newOwner;
-        if(meshRenderer != null) {
-            if (meshRenderer.material.HasProperty("_BaseColor")) 
-                meshRenderer.material.SetColor("_BaseColor", newColor);
-            else 
-                meshRenderer.material.color = newColor;
-            // Emission rengini de güncelle — ton farkı olmasın
-            if (meshRenderer.material.HasProperty("_EmissionColor"))
-                meshRenderer.material.SetColor("_EmissionColor", newColor * 0.4f);
-        }
-    }
-
+    // --- ESKİ KODUN İHTİYAÇ DUYDUĞU FONKSİYONLAR ---
     public void SetStatic(bool state)
     {
         rb.isKinematic = state; 
         if (!state) {
             rb.linearVelocity = Vector3.zero;
             rb.angularVelocity = Vector3.zero;
-            rb.linearDamping = 12f; 
-            rb.angularDamping = 12f;
+            if(col) col.isTrigger = false;
+        } else {
+            if(col) col.isTrigger = true;
+        }
+    }
+
+    // Sürükleme başladığında trail'i aç
+    public void StartDragVisuals() {
+        Color pColor = gameManager != null ? gameManager.GetPlayerColor(ownerIndex) : Color.white;
+        if (trail != null) {
+            trail.Clear();
+            trail.startColor = new Color(pColor.r, pColor.g, pColor.b, 0.8f);
+            trail.endColor = new Color(pColor.r, pColor.g, pColor.b, 0.0f);
+            trail.material.SetColor("_BaseColor", pColor * 2.0f);
+            trail.enabled = true;
+        }
+        if (dragLight != null) {
+            dragLight.color = pColor;
+            dragLight.intensity = 3f;
+        }
+    }
+
+    // Sürükleme bittiğinde trail'i kapat
+    public void StopDragVisuals() {
+        if (trail != null) {
+            trail.enabled = false;
+        }
+        if (dragLight != null) {
+            dragLight.intensity = 0f;
+        }
+    }
+
+    public void ChangeOwner(int newOwner, Color newColor)
+    {
+        if(IsServer || !IsSpawned) netOwnerIndex.Value = newOwner;
+        if(meshRenderer != null) {
+            meshRenderer.material.SetColor("_BaseColor", newColor);
+            meshRenderer.material.SetColor("_EmissionColor", newColor * 0.4f);
         }
     }
 
     private void OnCollisionEnter(Collision collision)
     {
-        if (!isPlaced) return;
-        
+        if (!netIsPlaced.Value) return;
         Magnet other = collision.gameObject.GetComponent<Magnet>();
-        if (other != null && other.isPlaced)
+        if (other != null && other.netIsPlaced.Value)
         {
-            // İki taş çarpıştıysa kümelenme (yanma) gerçekleşir
-            if (gameManager != null) {
+            if ((!gameManager.isOnlineMode || IsServer) && gameManager != null) {
                 gameManager.TriggerClusterAt(transform.position);
             }
         }
@@ -100,13 +190,23 @@ public class Magnet : MonoBehaviour
 
     void FixedUpdate() 
     {
-        if (!isPlaced || gameManager == null || !gameManager.IsGameActive()) return;
+        // Magnet sahaya konulmadıysa fizik kuvveti uygulama (Dağılmayı önler)
+        if (!netIsPlaced.Value) {
+            if (rb != null && !rb.isKinematic) rb.isKinematic = true;
+            return;
+        }
+
+        if (gameManager == null || !gameManager.IsGameActive()) return;
+        if (isDragging) return; 
         
-        // --- RESTORED MAGNETIC ATTRACTION ---
+        // Online'da fizik sadece server'da hesaplanır
+        if (gameManager.isOnlineMode && !IsServer) return;
+
         Magnet[] allMags = UnityEngine.Object.FindObjectsByType<Magnet>(FindObjectsInactive.Exclude);
         foreach (var other in allMags)
         {
-            if (other == this || !other.isPlaced) continue;
+            // Hem çeken hem de çekilen magnet sahada olmalı
+            if (other == this || !this.netIsPlaced.Value || !other.netIsPlaced.Value) continue;
             
             float dist = Vector3.Distance(transform.position, other.transform.position);
             if (dist < ActivationThreshold)
@@ -118,65 +218,10 @@ public class Magnet : MonoBehaviour
         }
     }
 
-    void Update()
-    {
-        if (gameManager == null || !gameManager.IsGameActive() || gameManager.GetCurrentPlayer() != ownerIndex || isPlaced) return;
-        
-        // --- 3D MODDA SÜRÜKLEME KAPALI (TIKLA-DÜŞÜR GEÇEKLİ) ---
-        if (gameManager.Is3DMode()) return;
-
-        if (Pointer.current == null) return;
-        
-        Vector2 mouseScreenPos = Pointer.current.position.ReadValue();
-        Ray ray = mainCamera.ScreenPointToRay(mouseScreenPos);
-        
-        // Masa düzlemiyle (Y=0.2) kesişim noktası bul - Zeminle mükemmel çakışma için Y güncellendi
-        Plane tablePlane = new Plane(Vector3.up, new Vector3(0, 0.2f, 0));
-        float enter;
-        Vector3 mouseWorldPos = Vector3.zero;
-
-        if (tablePlane.Raycast(ray, out enter))
-        {
-            mouseWorldPos = ray.GetPoint(enter);
-        }
-
-        bool isMouseClickDown = Pointer.current.press.wasPressedThisFrame;
-        bool isMouseHeld = Pointer.current.press.isPressed;
-        bool isMouseUp = Pointer.current.press.wasReleasedThisFrame;
-
-        if (isMouseClickDown)
-        {
-            RaycastHit hit;
-            if (Physics.Raycast(ray, out hit))
-            {
-                if (hit.collider == col)
-                {
-                    isDragging = true;
-                    offset = transform.position - mouseWorldPos;
-                    col.isTrigger = true; 
-                    SetStatic(false);
-                }
-            }
-        }
-
-        if (isDragging && isMouseHeld)
-        {
-            Vector3 targetPos = mouseWorldPos + offset;
-            targetPos.y = 0.5f; 
-            transform.position = targetPos;
-        }
-
-        if (isDragging && isMouseUp)
-        {
-            isDragging = false;
-            
-            if (gameManager.IsInsideBoard(transform.position)) {
-                isPlaced = true;
-                col.isTrigger = false; 
-                gameManager.OnMagnetPlaced(this);
-            } else {
-                gameManager.ReturnToStock(this); 
-            }
+    void Update() { 
+        // Brute force fix for colors (özellikle orange/yellow karışıklığı için)
+        if (!netIsPlaced.Value && gameManager != null) {
+             Setup(ownerIndex, gameManager.GetPlayerColor(ownerIndex));
         }
     }
 }
