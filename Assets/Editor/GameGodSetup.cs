@@ -1,5 +1,6 @@
 using UnityEngine;
 using UnityEditor;
+using UnityEngine.Rendering;
 
 public class GameGodSetup : EditorWindow
 {
@@ -20,10 +21,9 @@ public class GameGodSetup : EditorWindow
         
         // URP LIT MATERIAL
         var mr = table.GetComponent<MeshRenderer>();
-        mr.material = new Material(Shader.Find("Universal Render Pipeline/Lit"));
-        // Gece Mavisi / Midnight Blue (Tasarım görseliyle uyumlu)
-        mr.material.SetColor("_BaseColor", new Color(0.04f, 0.05f, 0.08f));
-        mr.material.SetFloat("_Smoothness", 0.3f);
+        mr.sharedMaterial = new Material(Shader.Find("Universal Render Pipeline/Lit"));
+        mr.sharedMaterial.SetColor("_BaseColor", new Color(0.04f, 0.05f, 0.08f));
+        mr.sharedMaterial.SetFloat("_Smoothness", 0.3f);
 
         // 3. Mıknatıs Prefabı (3D Capsule)
         GameObject magnetObj = GameObject.CreatePrimitive(PrimitiveType.Capsule);
@@ -42,7 +42,13 @@ public class GameGodSetup : EditorWindow
         
         var mScript = magnetObj.AddComponent<Magnet>();
         mScript.meshRenderer = magnetObj.GetComponent<MeshRenderer>();
-        mScript.meshRenderer.material = new Material(Shader.Find("Universal Render Pipeline/Unlit"));
+        mScript.meshRenderer.sharedMaterial = new Material(Shader.Find("Universal Render Pipeline/Unlit"));
+        
+        magnetObj.AddComponent<Unity.Netcode.NetworkObject>();
+        var netTransform = magnetObj.AddComponent<Unity.Netcode.Components.NetworkTransform>();
+        netTransform.SyncPositionX = true;
+        netTransform.SyncPositionY = true;
+        netTransform.SyncPositionZ = true;
         
         if (!AssetDatabase.IsValidFolder("Assets/Resources")) AssetDatabase.CreateFolder("Assets", "Resources");
         GameObject prefab = PrefabUtility.SaveAsPrefabAsset(magnetObj, "Assets/Resources/MagnetPrefab.prefab");
@@ -72,6 +78,46 @@ public class GameGodSetup : EditorWindow
         Camera.main.clearFlags = CameraClearFlags.SolidColor;
         Camera.main.backgroundColor = new Color(0.06f, 0.07f, 0.10f);
 
-        Debug.Log("URP Destekli 3D Kluster Dünyası Başarıyla İnşa Edildi!");
+        // 7. APK Build için "Asset Stripping" Önleyici (Graphics Settings)
+        // Shaders:
+        var graphicsSettings = AssetDatabase.LoadAssetAtPath<GraphicsSettings>("ProjectSettings/GraphicsSettings.asset");
+        var serializedObject = new SerializedObject(graphicsSettings);
+        var arrayProp = serializedObject.FindProperty("m_AlwaysIncludedShaders");
+        
+        string[] shadersToAdd = {
+            "Universal Render Pipeline/Lit",
+            "Universal Render Pipeline/Unlit",
+            "URP/Unlit/CosmicVortex_URP",
+            "URP/Unlit/NeonRing_URP"
+        };
+
+        foreach (string sName in shadersToAdd) {
+            Shader shader = Shader.Find(sName);
+            if (shader == null) continue;
+            
+            bool exists = false;
+            for (int i = 0; i < arrayProp.arraySize; i++) {
+                var elem = arrayProp.GetArrayElementAtIndex(i);
+                if (elem.objectReferenceValue == shader) {
+                    exists = true; break;
+                }
+            }
+            
+            if (!exists) {
+                arrayProp.InsertArrayElementAtIndex(arrayProp.arraySize);
+                arrayProp.GetArrayElementAtIndex(arrayProp.arraySize - 1).objectReferenceValue = shader;
+            }
+        }
+        serializedObject.ApplyModifiedProperties();
+
+        // Font:
+        GameObject keeperObj = new GameObject("AssetKeeper_DO_NOT_DELETE");
+        var textComponent = keeperObj.AddComponent<UnityEngine.UI.Text>();
+        textComponent.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+        if (textComponent.font == null) textComponent.font = Resources.GetBuiltinResource<Font>("Arial.ttf");
+        PrefabUtility.SaveAsPrefabAsset(keeperObj, "Assets/Resources/AssetKeeper.prefab");
+        DestroyImmediate(keeperObj);
+        
+        Debug.Log("Asset Stripping Koruma Başarılı! Shader'lar Always Included listesine eklendi.");
     }
 }
